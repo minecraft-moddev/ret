@@ -1,0 +1,66 @@
+name: Build NeoForge 1.21.1 Mod
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack ZIP if uploaded as single archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ZIP_FILE=""
+          for f in *.zip; do
+            if [ -z "$ZIP_FILE" ] || [ "$f" -nt "$ZIP_FILE" ]; then
+              ZIP_FILE="$f"
+            fi
+          done
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Found archive: $ZIP_FILE"
+            rm -rf mod_build
+            mkdir -p mod_build
+            unzip -oq "$ZIP_FILE" -d mod_build
+            if [ -f mod_build/build.gradle ]; then
+              echo "BUILD_DIR=mod_build" >> "$GITHUB_ENV"
+            else
+              SUB=$(find mod_build -maxdepth 2 -name build.gradle -print -quit)
+              if [ -n "$SUB" ]; then
+                echo "BUILD_DIR=$(dirname "$SUB")" >> "$GITHUB_ENV"
+              else
+                echo "ERROR: build.gradle not found inside $ZIP_FILE"
+                exit 1
+              fi
+            fi
+          else
+            echo "No zip found — building from repository root"
+            echo "BUILD_DIR=." >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build Mod JAR
+        working-directory: ${{ env.BUILD_DIR }}
+        run: gradle build --no-daemon
+
+      - name: Upload Compiled Mod JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: ironforge-neoforge-1.21.1
+          path: ${{ env.BUILD_DIR }}/build/libs/*.jar
